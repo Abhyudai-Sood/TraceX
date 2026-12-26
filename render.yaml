@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: tracex-observatory
+    runtime: node
+    plan: free
+    buildCommand: npm test
+    startCommand: HOST=0.0.0.0 node server.js
+    healthCheckPath: /api/telemetry
+    envVars:
+      - key: HOST
+        value: 0.0.0.0

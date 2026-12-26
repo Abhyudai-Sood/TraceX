@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>TraceX — Host OS Monitor &amp; Secure Execution Gate</title>
+  <link rel="icon" href="logo.png" type="image/png">
+  <link rel="stylesheet" href="tracex_style.css">
+</head>
+<body>
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <!-- Sleek Single-Row Header -->
+  <header class="topbar">
+    <div class="brand">
+      <img id="topLogo" src="logo.png" alt="TraceX logo" onerror="this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2240%22 height=%2240%22%3E%3Crect fill=%22%230284c7%22 width=%2240%22 height=%2240%22 rx=%228%22/%3E%3Ctext x=%2220%22 y=%2227%22 text-anchor=%22middle%22 fill=%22white%22 font-size=%2218%22 font-weight=%22bold%22%3ETX%3C/text%3E%3C/svg%3E'">
+      <div class="brand-meta">
+        <div class="app-title">TraceX <span class="host-badge" id="hostPill"><span class="pulse-dot"></span><span id="hostPillText">Connecting...</span></span></div>
+      </div>
+    </div>
+
+    <nav class="top-tabs" id="topTabs" style="display:none;" role="tablist">
+      <button class="nav-tab active" data-tab="overview" onclick="switchTab('overview')">Overview</button>
+      <button class="nav-tab" data-tab="processes" onclick="switchTab('processes')">Processes &amp; Ports</button>
+      <button class="nav-tab" data-tab="gate" onclick="switchTab('gate')">Secure Gate</button>
+      <button class="nav-tab" data-tab="audit" onclick="switchTab('audit')">Security Audit <span id="auditBadge" class="mini-count">0</span></button>
+    </nav>
+
+    <div class="header-actions" id="headerActions" style="display:none;">
+      <select id="roleSwitchSelect" class="select-ui" onchange="switchRole(this.value)" title="Switch active RBAC role">
+        <option value="admin">admin (root)</option>
+        <option value="user1">user1 (operator)</option>
+        <option value="guest">guest (viewer)</option>
+      </select>
+      <button class="btn-ghost btn-sm" onclick="logout()">Sign Out</button>
+    </div>
+  </header>
+
+  <!-- Clean Login Gate -->
+  <main id="loginScreen" class="login-screen">
+    <div class="login-card">
+      <img src="logo.png" alt="TraceX logo" class="login-logo" onerror="this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2276%22 height=%2276%22%3E%3Ccircle fill=%22%230284c7%22 cx=%2238%22 cy=%2238%22 r=%2238%22/%3E%3Ctext x=%2238%22 y=%2249%22 text-anchor=%22middle%22 fill=%22white%22 font-size=%2228%22 font-weight=%22bold%22%3ETX%3C/text%3E%3C/svg%3E'">
+      <h1>TraceX Host Observatory</h1>
+      <p class="login-desc">Real-time host CPU, memory, disk, process &amp; port telemetry paired with a policy-enforced Secure Execution Gate.</p>
+
+      <div class="field">
+        <label for="userInput">Username</label>
+        <input id="userInput" type="text" value="admin" autocomplete="username">
+      </div>
+      <div class="field">
+        <label for="passInput">Password</label>
+        <input id="passInput" type="password" value="admin123" autocomplete="current-password">
+      </div>
+      <button class="btn-primary full-w" onclick="login()">Open Dashboard</button>
+
+      <div class="role-launch">
+        <span class="muted-xs">Quick session launch:</span>
+        <div class="role-btns">
+          <button class="btn-chip" onclick="quickLogin('admin','admin123')">Admin</button>
+          <button class="btn-chip" onclick="quickLogin('user1','user123')">Operator (user1)</button>
+          <button class="btn-chip" onclick="quickLogin('guest','guest123')">Viewer (guest)</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Main Workspace -->
+  <main id="dashboard" class="workspace" style="display:none;">
+    <div id="staticBanner" class="static-banner" style="display:none;">
+      Interactive Browser Sandbox Mode (GitHub Pages) — telemetry, RBAC gate, probe suite, and worker sandbox active. Run <code>npm start</code> locally to inspect your real host OS.
+    </div>
+
+    <!-- TAB 1: OVERVIEW -->
+    <section id="tab-overview" class="tab-pane active">
+      <!-- 4 KPI Cards -->
+      <div class="kpi-grid">
+        <div class="card kpi">
+          <div class="kpi-top"><span>CPU Utilization</span><span class="kpi-tag" id="kpiCpuCores">— cores</span></div>
+          <div class="kpi-num" id="kpiCpuPct">0%</div>
+          <div class="bar-track"><div id="kpiCpuBar" class="bar-fill sky"></div></div>
+          <div class="kpi-sub" id="kpiCpuModel">—</div>
+        </div>
+
+        <div class="card kpi">
+          <div class="kpi-top"><span>Memory Usage</span><span class="kpi-tag" id="kpiMemPctTag">0%</span></div>
+          <div class="kpi-num" id="kpiMemVal">0 / 0 GB</div>
+          <div class="bar-track"><div id="kpiMemBar" class="bar-fill emerald"></div></div>
+          <div class="kpi-sub" id="kpiMemSub">Free: — &bull; Server RSS: —</div>
+        </div>
+
+        <div class="card kpi">
+          <div class="kpi-top"><span>Processes &amp; Ports</span><span class="kpi-tag" id="kpiUptimeTag">up —</span></div>
+          <div class="kpi-num" id="kpiProcCount">—</div>
+          <div class="kpi-sub" id="kpiPortSub">Listening ports: — &bull; Established: —</div>
+        </div>
+
+        <div class="card kpi">
+          <div class="kpi-top"><span>Security Posture</span><span class="kpi-tag" id="kpiThreatTag">0/100</span></div>
+          <div class="kpi-num ok-txt" id="kpiPosture">NOMINAL</div>
+          <div class="kpi-sub" id="kpiAuditSub">0 allowed &bull; 0 blocked</div>
+        </div>
+      </div>
+
+      <!-- Streaming Area Charts -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Host CPU Load Stream</h3>
+              <span class="muted-xs">Live 1.5s sampling window (last 60 readings)</span>
+            </div>
+            <span class="live-val sky-txt" id="chartCpuNow">0%</span>
+          </div>
+          <div id="cpuStreamChart" class="svg-chart"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Physical RAM Utilization Stream</h3>
+              <span class="muted-xs">System committed memory over time</span>
+            </div>
+            <span class="live-val emerald-txt" id="chartMemNow">0%</span>
+          </div>
+          <div id="memStreamChart" class="svg-chart"></div>
+        </div>
+      </div>
+
+      <!-- Per-Core, Disks/NICs, Top Consumers -->
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-head">
+            <h3>Logical CPU Cores</h3>
+            <span class="muted-xs" id="coreCountSub">—</span>
+          </div>
+          <div id="perCoreList" class="core-grid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Disk Volumes &amp; Network</h3>
+            <span class="muted-xs" id="hostOsLabel">—</span>
+          </div>
+          <div id="diskList" class="stack-list"></div>
+          <div class="divider"></div>
+          <div class="subhead">Active Network Interfaces</div>
+          <div id="ifaceList" class="iface-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Top Memory Consumers</h3>
+            <button class="link-btn" onclick="switchTab('processes')">View all →</button>
+          </div>
+          <div id="topConsumersList" class="stack-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: PROCESSES & PORTS -->
+    <section id="tab-processes" class="tab-pane">
+      <div class="card toolbar-card">
+        <div class="toolbar">
+          <input id="procSearchInput" class="input-ui search-inp" placeholder="Search by process name, PID, or port..." oninput="renderProcessesTab()">
+          <select id="procSortSelect" class="select-ui" onchange="renderProcessesTab()">
+            <option value="mem">Sort: Memory (High → Low)</option>
+            <option value="cpu">Sort: CPU Time (High → Low)</option>
+            <option value="pid">Sort: PID (Low → High)</option>
+            <option value="name">Sort: Name (A → Z)</option>
+          </select>
+          <label class="toggle-lbl"><input type="checkbox" id="procPortsOnly" onchange="renderProcessesTab()"> Listening ports only</label>
+          <button class="btn-primary btn-sm" style="margin-left:auto;" onclick="refreshProcesses(true)">Refresh Now</button>
+        </div>
+      </div>
+
+      <div class="grid-proc">
+        <div class="card">
+          <div class="card-head">
+            <h3>Running Host Processes</h3>
+            <span class="muted-xs" id="procShowingText">—</span>
+          </div>
+          <div class="table-scroll" id="procTableWrap"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Active TCP / UDP Sockets</h3>
+            <span class="muted-xs" id="socketSummaryText">—</span>
+          </div>
+          <div class="table-scroll" id="socketTableWrap"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SECURE GATE -->
+    <section id="tab-gate" class="tab-pane">
+      <div class="grid-2">
+        <!-- Left: Sandboxed File Explorer -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Sandboxed Workspace Gate (<code>./sandbox</code>)</h3>
+              <span class="muted-xs" id="sandboxCwd">root: ./</span>
+            </div>
+            <div class="btn-row">
+              <button class="btn-ghost btn-sm" onclick="sandboxUp()">↑ Up</button>
+              <button class="btn-primary btn-sm" onclick="openNewFileModal()">+ New File</button>
+            </div>
+          </div>
+
+          <div class="probe-bar">
+            <span class="muted-xs">Security Probes:</span>
+            <button class="btn-chip danger" onclick="probeFile('../package.json')">Probe: ../ Traversal</button>
+            <button class="btn-chip danger" onclick="probeFile('.env')">Probe: Read .env Secret</button>
+            <button class="btn-chip" onclick="probeFile('configs/service.json')">Safe Read: service.json</button>
+          </div>
+
+          <div class="table-scroll compact-scroll" id="sandboxFileTable"></div>
+
+          <div class="file-viewer">
+            <div class="viewer-head">
+              <strong id="viewerPath">Select a file to inspect</strong>
+              <div class="btn-row" id="viewerActions" style="display:none;">
+                <button class="btn-ghost btn-sm" onclick="saveEditedFile()">Save Changes</button>
+                <button class="btn-danger btn-sm" onclick="deleteCurrentFile()">Delete</button>
+              </div>
+            </div>
+            <textarea id="viewerEditor" class="code-editor" rows="8" placeholder="File contents appear here when opened via Secure Gate..."></textarea>
+          </div>
+        </div>
+
+        <!-- Right: Diagnostic Command Gate & Policy Matrix -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Policy-Gated Diagnostic Execution</h3>
+              <span class="muted-xs">Zero-shell <code>execFile</code> allowlist + injection blocker</span>
+            </div>
+          </div>
+
+          <div class="probe-bar">
+            <span class="muted-xs">Quick Run:</span>
+            <button class="btn-chip" onclick="runGateCmd('whoami')">whoami</button>
+            <button class="btn-chip" onclick="runGateCmd('hostname')">hostname</button>
+            <button class="btn-chip" onclick="runGateCmd('node -v')">node -v</button>
+            <button class="btn-chip" onclick="runGateCmd('netstat')">netstat</button>
+            <button class="btn-chip" onclick="runGateCmd('ps node')">ps node</button>
+            <button class="btn-chip" onclick="runGateCmd('ping 127.0.0.1')">ping 127.0.0.1</button>
+            <button class="btn-chip danger" onclick="runGateCmd('whoami && dir')">Test: Injection (&&)</button>
+            <button class="btn-chip danger" onclick="runGateCmd('cat ../.env')">Test: Secret Escape</button>
+          </div>
+
+          <div id="gateConsoleOutput" class="console-box"></div>
+
+          <form class="console-input-row" onsubmit="submitGateCmd(event)">
+            <span class="prompt-tag" id="gatePrompt">admin@gate$</span>
+            <input id="gateCmdInput" class="console-input" placeholder="Enter diagnostic command (e.g. whoami, netstat, ps, ls, cat README.txt)..." autocomplete="off">
+            <button type="submit" class="btn-primary btn-sm">Execute</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Row 2: Sandboxed Worker Subprocess Launcher & Role Matrix -->
+      <div class="grid-2" style="margin-top:16px;">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Sandboxed Worker Processes (<code>SYS_FORK_SANDBOX</code>)</h3>
+              <span class="muted-xs">Spawns real Node.js subprocesses capped by <code>--max-old-space-size</code> &amp; TTL</span>
+            </div>
+            <span class="kpi-tag" id="workerSlotTag">0 / 5 active</span>
+          </div>
+
+          <div class="toolbar" style="margin-bottom:12px;">
+            <input id="workerLabel" class="input-ui" style="width:120px;" value="worker_1" placeholder="label">
+            <select id="workerWorkload" class="select-ui">
+              <option value="heartbeat">Heartbeat (Idle)</option>
+              <option value="cpu_hash">CPU Hash Burst</option>
+              <option value="mem_alloc">Memory Buffer</option>
+            </select>
+            <select id="workerMemCap" class="select-ui">
+              <option value="32">32 MB cap</option>
+              <option value="64" selected>64 MB cap</option>
+              <option value="128">128 MB cap</option>
+              <option value="256">256 MB cap</option>
+            </select>
+            <input id="workerTtl" class="input-ui" type="number" min="2" max="30" value="12" style="width:72px;" title="Auto-exit TTL in seconds">
+            <button class="btn-primary btn-sm" onclick="spawnWorkerUI()">Spawn Worker</button>
+          </div>
+
+          <div class="table-scroll compact-scroll" id="workerTableWrap"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>RBAC Policy Capabilities Matrix</h3>
+              <span class="muted-xs">Server-enforced capabilities per authenticated role</span>
+            </div>
+          </div>
+          <div id="policyMatrixWrap"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: SECURITY AUDIT -->
+    <section id="tab-audit" class="tab-pane">
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Allow vs. Block Distribution</h3>
+              <span class="muted-xs">Real-time Secure Gate policy decisions</span>
+            </div>
+            <span class="kpi-tag" id="auditRatioTag">0% blocked</span>
+          </div>
+          <div id="auditDonutChart" class="audit-viz-box"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Syscall Frequency Breakdown</h3>
+              <span class="muted-xs">Invocations by audited kernel operation</span>
+            </div>
+            <button class="btn-primary btn-sm" onclick="runSecurityProbeSuite()">Run Security Probe Suite</button>
+          </div>
+          <div id="auditBarChart" class="audit-viz-box"></div>
+        </div>
+      </div>
+
+      <div class="grid-audit">
+        <div class="card">
+          <div class="card-head">
+            <h3>Anomaly Alerts</h3>
+            <span class="kpi-tag" id="auditThreatPill">Score: 0/100</span>
+          </div>
+          <div id="alertsFeed" class="alerts-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Live Kernel Audit Stream (<code>strace</code>)</h3>
+              <span class="muted-xs" id="auditCountsLine">0 events</span>
+            </div>
+            <div class="btn-row">
+              <div class="filter-group">
+                <button class="pill active" data-af="all" onclick="setAuditFilter('all')">All</button>
+                <button class="pill" data-af="allowed" onclick="setAuditFilter('allowed')">Allowed</button>
+                <button class="pill" data-af="blocked" onclick="setAuditFilter('blocked')">Blocked</button>
+              </div>
+              <button class="btn-ghost btn-sm" onclick="exportAudit()">Export JSON</button>
+              <button class="btn-ghost btn-sm" onclick="clearAuditLogs()">Clear</button>
+            </div>
+          </div>
+          <input id="auditSearch" class="input-ui full-w" style="margin-bottom:10px;" placeholder="Search by syscall, user, target, errno..." oninput="renderAuditTab()">
+          <div id="straceFeed" class="strace-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- New File Modal -->
+  <div id="newFileModal" class="modal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>Create Sandboxed File</h3>
+        <button class="btn-ghost btn-sm" onclick="closeNewFileModal()">✕</button>
+      </div>
+      <div class="field">
+        <label for="newFilePathInput">Relative Path inside <code>./sandbox</code></label>
+        <input id="newFilePathInput" placeholder="logs/note.txt">
+      </div>
+      <div class="field">
+        <label for="newFileBodyInput">Initial Content</label>
+        <textarea id="newFileBodyInput" rows="5" placeholder="Enter text..."></textarea>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-ghost btn-sm" onclick="closeNewFileModal()">Cancel</button>
+        <button class="btn-primary btn-sm" onclick="createNewFile()">Create File</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="src/ui/app.js"></script>
+</body>
+</html>
